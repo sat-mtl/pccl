@@ -24,7 +24,12 @@ jobs:
       matrix:
         include:
           - { label: 'arm64 AppleClang',  runner: macos-latest,    arch_flag: '-mcpu=apple-m1' }
-          - { label: 'Intel AppleClang',  runner: macos-15-intel,  arch_flag: '-march=x86-64-v3 -mtune=native' }
+          - label: Intel AppleClang
+            runner: xcode-27
+            arch_flag: '-march=x86-64-v3'
+            cmake_args: >-
+              -DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_SYSTEM_PROCESSOR=x86_64
+              -DCMAKE_OSX_ARCHITECTURES=x86_64 '-DCMAKE_CROSSCOMPILING_EMULATOR=/usr/bin/arch;-x86_64'
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -32,11 +37,28 @@ jobs:
           submodules: recursive
 
       - name: Install deps
+        if: matrix.runner != 'xcode-27'
         run: brew install cmake ninja boost catch2
+
+      - name: Install Intel test dependencies
+        if: matrix.runner == 'xcode-27'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '15.0'
+        run: |
+          # pccl consumes only Boost headers, but links the Catch2 libraries.
+          brew install boost
+          brew unpack --destdir="$RUNNER_TEMP/src" catch2
+          prefix="$RUNNER_TEMP/catch2-intel"
+          cmake -S "$RUNNER_TEMP/src"/catch2-* -B "$RUNNER_TEMP/catch2-build" -GNinja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+            -DCMAKE_INSTALL_PREFIX="$prefix"
+          cmake --build "$RUNNER_TEMP/catch2-build" --target install --parallel
+          echo "CMAKE_PREFIX_PATH=$prefix:$(brew --prefix boost)" >> "$GITHUB_ENV"
+          echo "MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET" >> "$GITHUB_ENV"
 
       - name: Configure
         run: |
-          cmake -S . -B build -GNinja \
+          cmake -S . -B build -GNinja ${{ matrix.cmake_args }} \
             -DCMAKE_BUILD_TYPE=Release \
             -DPCCL_NATIVE_ARCH=OFF \
             -DCMAKE_C_FLAGS="${{ matrix.arch_flag }}" \
@@ -44,6 +66,10 @@ jobs:
 
       - name: Build
         run: cmake --build build --parallel "$(nproc)"
+
+      - name: Verify Intel test executable
+        if: matrix.runner == 'xcode-27'
+        run: lipo -archs build/tests/pccl_tests | grep -Ex 'x86_64[[:space:]]*'
 
       - name: Test
         env:

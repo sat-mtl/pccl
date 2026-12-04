@@ -109,6 +109,16 @@ set(TURBOPFOR_INCLUDES
   ${TURBOPFOR_DIR}/ext
 )
 
+# -march=native describes the compiler host, not a cross-build's Intel target.
+if(PCCL_ARCH_X86_64 AND NOT MSVC)
+  if(CMAKE_CROSSCOMPILING)
+    set(TURBOPFOR_AVX2_ARCH -march=x86-64-v3)
+  else()
+    set(TURBOPFOR_AVX2_ARCH -march=native)
+    set(TURBOPFOR_TUNE -mtune=native)
+  endif()
+endif()
+
 add_library(turbopfor_base OBJECT ${TURBOPFOR_BASE_SRCS})
 target_include_directories(turbopfor_base PRIVATE ${TURBOPFOR_INCLUDES})
 target_compile_definitions(turbopfor_base PRIVATE NDEBUG)
@@ -117,7 +127,7 @@ if(MSVC)
 elseif(PCCL_ARCH_X86_64)
   target_compile_options(turbopfor_base PRIVATE
     -O3 ${TURBOPFOR_COMMON_FLAGS}
-    -march=corei7-avx -mtune=native)
+    -march=corei7-avx ${TURBOPFOR_TUNE})
 else()
   target_compile_options(turbopfor_base PRIVATE -O3 ${TURBOPFOR_COMMON_FLAGS})
 endif()
@@ -139,7 +149,7 @@ if(PCCL_ARCH_X86_64)
   else()
     target_compile_options(turbopfor_avx2 PRIVATE
       -O3 ${TURBOPFOR_COMMON_FLAGS}
-      -march=native -mtune=native)
+      ${TURBOPFOR_AVX2_ARCH} ${TURBOPFOR_TUNE})
   endif()
   target_include_directories(turbopfor_avx2 PRIVATE ${TURBOPFOR_INCLUDES})
   set_target_properties(turbopfor_avx2 PROPERTIES INTERPROCEDURAL_OPTIMIZATION FALSE)
